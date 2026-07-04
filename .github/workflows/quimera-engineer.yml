@@ -1,0 +1,73 @@
+name: Quimera Engineer
+
+on:
+  pull_request:
+    paths:
+      - '**.c'
+      - '**.h'
+  push:
+    paths:
+      - '**.c'
+      - '**.h'
+
+jobs:
+  quimera-engineer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Quimera
+        run: |
+          pip install -e .
+          pip install aiohttp
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc make
+
+      - name: Run Quimera Engineer
+        id: quimera
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          python -c "
+          import asyncio, sys
+          from quimera.engineer import QuimeraEngineer
+          
+          async def main():
+              eng = QuimeraEngineer(project_root='.')
+              ctx = await eng.solve(
+                  objective='Fix build errors and warnings in all C files',
+                  max_iterations=5,
+              )
+              
+              print(f'Iterations: {ctx.current_iteration}')
+              print(f'Hypotheses: {len(ctx.hypotheses)}')
+              print(f'Successful: {len(ctx.successful_hypotheses)}')
+              
+              if ctx.build_errors:
+                  print('Remaining errors:')
+                  for e in ctx.build_errors[:10]:
+                      print(f'  {e}')
+          
+          asyncio.run(main())
+          "
+
+      - name: Comment PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const output = process.env.QUIMERA_OUTPUT || 'No output';
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `## 🤖 Quimera Engineer Report\n\n\`\`\`\n${output}\n\`\`\`\n\n_Automated by Quimera v4_`
+            });
